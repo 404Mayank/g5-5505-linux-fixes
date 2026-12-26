@@ -1,0 +1,16 @@
+[Unit]
+Description=Dell G5 SE: pause before S3 so a running dGPU does not wake the laptop
+ConditionPathExists=!/sys/kernel/config/acpi/table/g5sleep
+After=sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/modprobe acpi_configfs
+ExecStart=/usr/bin/mkdir /sys/kernel/config/acpi/table/g5sleep
+ExecStart=/usr/bin/cp /usr/local/lib/g5-sleep-fix/g5sleep.aml /sys/kernel/config/acpi/table/g5sleep/aml
+ExecStop=/usr/bin/rmdir /sys/kernel/config/acpi/table/g5sleep
+
+[Install]
+WantedBy=multi-user.target

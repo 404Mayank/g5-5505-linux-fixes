@@ -1,0 +1,17 @@
+#!/bin/bash
+# Show whether the ACPI table and the resize are active. Changes nothing.
+# Reading the dGPU's registers wakes it.
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+GPU=0000:03:00.0
+row() { printf '%-22s %s\n' "$1" "$2"; }
+entry=/sys/firmware/efi/efivars/LoaderEntrySelected-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+row "boot entry" "$(tail -c +5 $entry 2>/dev/null | tr -d '\0')"
+row "ACPI table (want 11)" "$(cat /sys/bus/acpi/devices/GRB0001:00/status 2>/dev/null || echo 'not loaded')"
+row "hook" "$(tail -1 /run/g5-rebar.log 2>/dev/null || echo 'did not run')"
+read -r start end _ <"/sys/bus/pci/devices/$GPU/resource"
+row "BAR0" "$(((end - start + 1) >> 20)) MB at $start"
+row "visible VRAM" "$(($(cat /sys/bus/pci/devices/$GPU/mem_info_vis_vram_total) >> 20)) MB of $(($(cat /sys/bus/pci/devices/$GPU/mem_info_vram_total) >> 20)) MB"
+row "root port window" "0x24=$(setpci -s 00:01.1 24.l) 0x28=$(setpci -s 00:01.1 28.l) 0x2c=$(setpci -s 00:01.1 2c.l)"
+row "dGPU state" "$(cat /sys/bus/pci/devices/$GPU/power/runtime_status)"
+echo "kernel messages of this boot:"
+dmesg | grep -E 'g5-rebar|G5RBAR|ACPI (BIOS )?Error|ring .* timeout|IH.*(overflow|stall)|flip_done timed out|GPU reset|config space inaccessible|BAR [0-9].*(fail|no space)' | tail -20

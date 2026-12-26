@@ -1,0 +1,122 @@
+{
+ "LegacyTemperatureThresholdsBehaviour": true,
+ "NotebookModel": "Dell Inc. G5 5505",
+ "Author": "1",
+ "EcPollInterval": 1000,
+ "ReadWriteWords": false,
+ "CriticalTemperature": 90,
+ "FanConfigurations": [
+  {
+   "ReadRegister": 149,
+   "WriteRegister": 148,
+   "MinSpeedValue": 255,
+   "MaxSpeedValue": 80,
+   "IndependentReadMinMaxValues": false,
+   "MinSpeedValueRead": 0,
+   "MaxSpeedValueRead": 0,
+   "ResetRequired": true,
+   "FanSpeedResetValue": 255,
+   "FanDisplayName": "GPU(L)",
+   "TemperatureThresholds": [
+    {
+     "UpThreshold": 55,
+     "DownThreshold": 0,
+     "FanSpeed": 0.0
+    },
+    {
+     "UpThreshold": 65,
+     "DownThreshold": 55,
+     "FanSpeed": 20.0
+    },
+    {
+     "UpThreshold": 70,
+     "DownThreshold": 65,
+     "FanSpeed": 40.0
+    },
+    {
+     "UpThreshold": 75,
+     "DownThreshold": 70,
+     "FanSpeed": 65.0
+    },
+    {
+     "UpThreshold": 78,
+     "DownThreshold": 74,
+     "FanSpeed": 85.0
+    },
+    {
+     "UpThreshold": 81,
+     "DownThreshold": 77,
+     "FanSpeed": 100.0
+    }
+   ],
+   "FanSpeedPercentageOverrides": []
+  },
+  {
+   "ReadRegister": 152,
+   "WriteRegister": 151,
+   "MinSpeedValue": 255,
+   "MaxSpeedValue": 80,
+   "IndependentReadMinMaxValues": false,
+   "MinSpeedValueRead": 0,
+   "MaxSpeedValueRead": 0,
+   "ResetRequired": true,
+   "FanSpeedResetValue": 255,
+   "FanDisplayName": "CPU(R)",
+   "TemperatureThresholds": [
+    {
+     "UpThreshold": 55,
+     "DownThreshold": 0,
+     "FanSpeed": 0.0
+    },
+    {
+     "UpThreshold": 65,
+     "DownThreshold": 55,
+     "FanSpeed": 20.0
+    },
+    {
+     "UpThreshold": 70,
+     "DownThreshold": 65,
+     "FanSpeed": 40.0
+    },
+    {
+     "UpThreshold": 75,
+     "DownThreshold": 70,
+     "FanSpeed": 65.0
+    },
+    {
+     "UpThreshold": 78,
+     "DownThreshold": 74,
+     "FanSpeed": 85.0
+    },
+    {
+     "UpThreshold": 81,
+     "DownThreshold": 77,
+     "FanSpeed": 100.0
+    }
+   ],
+   "FanSpeedPercentageOverrides": []
+  }
+ ],
+ "RegisterWriteConfigurations": [
+  {
+   "WriteMode": "Set",
+   "WriteOccasion": "OnInitialization",
+   "Register": 147,
+   "Value": 20,
+   "ResetRequired": true,
+   "ResetValue": 4,
+   "ResetWriteMode": "Set",
+   "Description": "Set EC to manual control"
+  },
+  {
+   "WriteMode": "Set",
+   "WriteOccasion": "OnInitialization",
+   "Register": 150,
+   "Value": 20,
+   "ResetRequired": true,
+   "ResetValue": 4,
+   "ResetWriteMode": "Set",
+   "Description": "Set EC to manual control"
+  }
+ ]
+}

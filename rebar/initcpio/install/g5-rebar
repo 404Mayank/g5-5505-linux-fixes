@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+build() {
+    add_file_early /etc/g5-rebar/g5rebar.aml /kernel/firmware/acpi/g5rebar.aml
+    add_file /etc/g5-rebar/g5-rebar.conf
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Dell G5 5505 SE: adds the ACPI table that keeps the dGPU root port's window
+closed during D3cold wake, and resizes the dGPU's BAR0 before amdgpu loads if
+/etc/g5-rebar/g5-rebar.conf asks for it. Must come after the resume hook.
+HELPEOF
+}

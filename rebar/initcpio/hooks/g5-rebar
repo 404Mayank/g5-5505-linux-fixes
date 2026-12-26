@@ -1,0 +1,141 @@
+#!/usr/bin/ash
+# Any check that fails leaves BAR0 at 256 MB, which is what amdgpu expects on
+# this laptop. The result is in /run/g5-rebar.log and in the kernel log.
+
+SYS=/sys
+CONF=/etc/g5-rebar/g5-rebar.conf
+GPU=0000:03:00.0
+GPU_PORT=0000:00:01.1
+IGPU_PORT=0000:00:08.1
+GPU_ID="0x1002
+0x731f
+0x1028"
+MARKER=GRB0001:00
+
+# sha256 of the firmware's table from method M371 to the end (BIOS 1.13.0)
+AML_OFFSET=415
+AML_SHA256=baebdb52fb40762aad8c3c4d0187f25c357d1d64938646b6909da0888f1b8cf0
+# offset of the data of M350, dword 0x0C (prefetchable window), in that table
+M350_PREF=139
+
+say() {
+    echo "$*"
+    echo "<5>g5-rebar: $*" >/dev/kmsg 2>/dev/null
+}
+
+# u32 FILE OFFSET
+u32() {
+    hexdump -s "$2" -n 4 -e '1/4 "%u"' "$1"
+}
+
+# window PORT: sets lo, bu, lu to registers 0x24, 0x28, 0x2C
+window() {
+    lo="$(u32 "$SYS/bus/pci/devices/$1/config" 36)"
+    bu="$(u32 "$SYS/bus/pci/devices/$1/config" 40)"
+    lu="$(u32 "$SYS/bus/pci/devices/$1/config" 44)"
+    [ -n "$lo" ] && [ -n "$bu" ] && [ -n "$lu" ]
+}
+
+bar0_size() {
+    local start end flags
+    read -r start end flags <"$SYS/bus/pci/devices/$GPU/resource"
+    echo $((end - start + 1))
+}
+
+set_size() {
+    echo "$1" >"$SYS/bus/pci/devices/$GPU/resource0_resize"
+}
+
+# The table whose M371 is the one this was written for
+find_table() {
+    local t
+    for t in "$SYS"/firmware/acpi/tables/SSDT*; do
+        grep -q M371 "$t" || continue
+        if [ "$(tail -c "+$((AML_OFFSET + 1))" "$t" | sha256sum | cut -d' ' -f1)" = "$AML_SHA256" ]; then
+            echo "$t"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# With the ACPI table active, the only window that exists besides the final one
+# has the new upper halves and the old lower half. It is out of the way if the
+# new window ends below the upper half of both old window and iGPU window.
+layout_ok() {
+    window "$GPU_PORT" || return 1
+    [ $((lo & 15)) -eq 1 ] && [ "$bu" -le "$lu" ] &&
+        [ "$lu" -lt "$fw_bu" ] && [ "$lu" -lt "$igpu_bu" ]
+}
+
+# ReBAR control register, bits 8-13: the size the GPU really uses
+gpu_accepted() {
+    local cfg="$SYS/bus/pci/devices/$GPU/config"
+    [ $(($(u32 "$cfg" 512) & 65535)) -eq 21 ] &&
+        [ $((($(u32 "$cfg" 520) >> 8) & 63)) -eq "$1" ]
+}
+
+g5_rebar() {
+    local dev="$SYS/bus/pci/devices/$GPU" table fw_bu igpu_bu mask lo bu lu SIZE=0
+
+    . "$CONF" || return
+    if [ "$(cat "$dev/vendor" "$dev/device" "$dev/subsystem_vendor" 2>/dev/null)" != "$GPU_ID" ]; then
+        say "dGPU not found, nothing done"
+        return
+    fi
+    if [ "$(cat "$SYS/bus/acpi/devices/$MARKER/status" 2>/dev/null)" != 11 ]; then
+        say "ACPI table missing or did not apply, BAR0 left alone"
+        return
+    fi
+    if ! table="$(find_table)"; then
+        say "firmware's M371 code is not the known one, BAR0 left alone"
+        return
+    fi
+    say "ACPI table active"
+    case "$SIZE" in
+        0) say "resize is off in the configuration"; return ;;
+        9 | 1[0-3]) ;;
+        *) say "SIZE=$SIZE is not valid, BAR0 left alone"; return ;;
+    esac
+    if [ -e "$dev/driver" ]; then
+        say "a driver is already bound to the dGPU, BAR0 left alone"
+        return
+    fi
+    if [ "$(bar0_size)" -ne 268435456 ]; then
+        say "BAR0 is not 256 MB, left alone"
+        return
+    fi
+    mask="$(cat "$dev/resource0_resize" 2>/dev/null)"
+    if [ -z "$mask" ] || [ $(((0x$mask >> SIZE) & 1)) -ne 1 ]; then
+        say "kernel does not offer size $SIZE, BAR0 left alone"
+        return
+    fi
+    window "$IGPU_PORT" || return
+    igpu_bu=$bu
+    window "$GPU_PORT" || return
+    fw_bu=$bu
+    if [ "$lo" != "$(u32 "$table" "$M350_PREF")" ] ||
+        [ "$bu" != "$(u32 "$table" $((M350_PREF + 4)))" ] ||
+        [ "$lu" != "$(u32 "$table" $((M350_PREF + 8)))" ]; then
+        say "kernel moved the dGPU's window at boot, BAR0 left alone"
+        return
+    fi
+
+    if set_size "$SIZE" && [ "$(bar0_size)" -eq $((1048576 << SIZE)) ] && gpu_accepted "$SIZE" && layout_ok; then
+        say "BAR0 is now $((1 << SIZE)) MB"
+        return
+    fi
+    if [ "$(bar0_size)" -ne 268435456 ] || ! gpu_accepted 8; then
+        set_size 8
+    fi
+    if [ "$(bar0_size)" -eq 268435456 ] && gpu_accepted 8; then
+        say "resize to size $SIZE failed or gave an unsafe layout, BAR0 is back at 256 MB"
+    else
+        say "ERROR: resize failed and 256 MB could not be restored, reboot the default entry"
+    fi
+}
+
+run_hook() {
+    (g5_rebar) >/run/g5-rebar.log 2>&1
+    return 0
+}

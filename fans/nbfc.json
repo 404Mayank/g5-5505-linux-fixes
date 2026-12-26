@@ -1,0 +1,21 @@
+{
+  "SelectedConfigId": "Dell Inc. G5 5505",
+  "FanTemperatureSources": [
+    {
+      "FanIndex": 0,
+      "TemperatureAlgorithmType": "Max",
+      "Sensors": [
+        "@CPU",
+        "alienware_wmi"
+      ]
+    },
+    {
+      "FanIndex": 1,
+      "TemperatureAlgorithmType": "Max",
+      "Sensors": [
+        "@CPU",
+        "alienware_wmi"
+      ]
+    }
+  ]
+}

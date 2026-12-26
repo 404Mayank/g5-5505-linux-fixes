@@ -1,0 +1,84 @@
+#!/bin/bash
+# Install, configure or remove the g5-rebar boot entry. The other boot images
+# are not rebuilt or changed. For a kernel other than linux-zen, put its
+# package name in KERNEL_PKG, e.g. sudo KERNEL_PKG=linux ./g5-rebar install
+#
+#   sudo ./g5-rebar install      add the entry, ACPI table only (BAR stays 256 MB)
+#   sudo ./g5-rebar resize on    make the entry resize BAR0 to 8 GB
+#   sudo ./g5-rebar resize off   back to the ACPI table only
+#   sudo ./g5-rebar uninstall    remove everything
+set -euo pipefail
+
+SRC=$(dirname "$(realpath "$0")")
+ROOT=${ROOT:-}          # tests only: work in this tree and build nothing
+PKG=${KERNEL_PKG:-linux-zen}
+PRESET=$ROOT/etc/mkinitcpio.d/$PKG.preset
+CONF=$ROOT/etc/g5-rebar/g5-rebar.conf
+KERNEL=/boot/vmlinuz-$PKG
+UKI=/efi/EFI/Linux/g5-rebar.efi
+
+die() { echo "error: $*" >&2; exit 1; }
+
+others() { find /efi/EFI/Linux -name '*.efi' ! -name g5-rebar.efi -exec sha256sum {} + | sort; }
+
+build() {
+    [[ -z $ROOT ]] || return 0
+    local before after
+    before=$(others)
+    mkinitcpio -k "$KERNEL" -c /etc/mkinitcpio-rebar.conf -U "$UKI"
+    after=$(others)
+    [[ $before == "$after" ]] || die "another boot image changed, this should not happen"
+    echo "Built $UKI; the other images are unchanged."
+    echo "Boot it once with: systemctl reboot --boot-loader-entry=g5-rebar.efi"
+}
+
+install_all() {
+    [[ $(<"$ROOT/sys/class/dmi/id/product_name") == "G5 5505" ]] || die "not a Dell G5 5505"
+    [[ $(<"$ROOT/sys/class/dmi/id/bios_version") == 1.13.0 ]] || die "written for BIOS 1.13.0"
+    [[ ! -e $ROOT/etc/g5-rebar ]] || die "already installed"
+    [[ -e $PRESET ]] || die "$PRESET not found, set KERNEL_PKG to your kernel's package name"
+    grep -qxE "PRESETS=\('default'( 'fallback')?\)" "$PRESET" || die "$PRESET has an unexpected PRESETS line"
+    grep -qE '^default_uki="?/efi/EFI/Linux/' "$PRESET" || die "needs unified kernel images in /efi/EFI/Linux (default_uki in $PRESET)"
+    ! grep -qE '^HOOKS=.*[( ]systemd[ )]' "$ROOT/etc/mkinitcpio.conf" || die "needs the busybox initramfs (udev hook), yours uses the systemd hook"
+    ! grep -qE '^(HOOKS=.*[( ]kms[ )]|MODULES=.*[( "]amdgpu[ )"])' "$ROOT/etc/mkinitcpio.conf" ||
+        die "amdgpu loads too early: remove kms from HOOKS and amdgpu from MODULES in /etc/mkinitcpio.conf"
+    [[ -n $ROOT ]] || (( $(df --output=avail -B1M /efi | tail -1) > 150 )) || die "less than 150 MB free on the ESP"
+
+    install -Dm644 "$SRC/acpi/g5rebar.aml" "$ROOT/etc/g5-rebar/g5rebar.aml"
+    install -Dm644 "$SRC/etc/g5-rebar.conf" "$CONF"
+    install -Dm644 "$SRC/etc/mkinitcpio-rebar.conf" "$ROOT/etc/mkinitcpio-rebar.conf"
+    install -Dm644 "$SRC/initcpio/install/g5-rebar" "$ROOT/etc/initcpio/install/g5-rebar"
+    install -Dm755 "$SRC/initcpio/hooks/g5-rebar" "$ROOT/etc/initcpio/hooks/g5-rebar"
+    sed -i "/^PRESETS=/s/)$/ 'rebar')/" "$PRESET"
+    cat >>"$PRESET" <<EOF
+rebar_config="/etc/mkinitcpio-rebar.conf"
+rebar_uki="$UKI"
+EOF
+    build
+}
+
+resize() {
+    [[ -e $CONF ]] || die "not installed"
+    case ${1:-} in
+        on) sed -i 's/^SIZE=.*/SIZE=13/' "$CONF" ;;
+        off) sed -i 's/^SIZE=.*/SIZE=0/' "$CONF" ;;
+        *) die "use: resize on|off" ;;
+    esac
+    build
+}
+
+uninstall() {
+    sed -i -e "/^PRESETS=/s/ 'rebar')$/)/" -e '/^rebar_\(config\|uki\|options\)=/d' "$PRESET"
+    rm -f "$ROOT$UKI" "$ROOT/etc/mkinitcpio-rebar.conf" "$ROOT"/etc/initcpio/{install,hooks}/g5-rebar
+    rm -f "$ROOT"/etc/g5-rebar/{g5rebar.aml,g5-rebar.conf}
+    [[ ! -d $ROOT/etc/g5-rebar ]] || rmdir "$ROOT/etc/g5-rebar"
+    echo "Removed. The running system keeps its BAR size until the next boot."
+}
+
+[[ -n $ROOT || $EUID -eq 0 ]] || die "run with sudo"
+case ${1:-} in
+    install) install_all ;;
+    resize) resize "${2:-}" ;;
+    uninstall) uninstall ;;
+    *) sed -n '6,10s/^# *//p' "$0"; exit 1 ;;
+esac

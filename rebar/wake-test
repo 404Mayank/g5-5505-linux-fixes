@@ -1,0 +1,38 @@
+#!/bin/bash
+# Let the dGPU power off and wake it again, N times (default 50), and stop at
+# the first GPU error. Keep something drawing on the iGPU meanwhile, e.g. a
+# video or glxgears: the freeze needs iGPU activity during a wake.
+# Log: ~/g5-rebar-wake.log, synced after every cycle, so it survives a freeze.
+set -u
+DEV=/sys/bus/pci/devices/0000:03:00.0
+PORT=/sys/bus/pci/devices/0000:00:01.1
+LOG=~/g5-rebar-wake.log
+N=${1:-50}
+ERRORS='ring .* timeout|flip_done timed out|GPU reset|config space inaccessible|IH ring buffer overflow'
+since=$(date '+%Y-%m-%d %H:%M:%S')
+note() { echo "$(date +%T) $*" | tee -a "$LOG"; sync "$LOG"; }
+
+# Without access to the kernel log every cycle would look clean
+if [[ -z $(journalctl -k -b -n 1 -q -o cat 2>/dev/null) ]]; then
+    echo "error: can't read the kernel log, add yourself to the systemd-journal group or use sudo" >&2
+    exit 1
+fi
+
+note "start: $N cycles, BAR0 $(awk 'NR==1{print $1, $2}' $DEV/resource)"
+for ((i = 1; i <= N; i++)); do
+    for ((t = 0; t < 60; t++)); do
+        [[ $(<$PORT/power_state) == D3cold ]] && break
+        sleep 1
+    done
+    if ((t == 60)); then note "cycle $i: the root port did not reach D3cold, something is using the dGPU"; exit 1; fi
+    sleep 1
+    note "cycle $i: waking"
+    head -c 64 $DEV/config >/dev/null
+    sleep 3
+    if errors=$(journalctl -k --since "$since" -q -o cat | grep -E "$ERRORS"); then
+        note "$errors"
+        note "cycle $i: FAILED"
+        exit 1
+    fi
+done
+note "PASS: $N wakes without a GPU error"
